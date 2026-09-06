@@ -224,4 +224,43 @@ need and list the shifts you logged, but never the one number a shift worker wan
 far through the week's target you are. This week now states hours so far against hours needed.
 Neither reports whether you are doing well; both report position only.
 
-FROZEN: 2026-08-27
+**[2026-09-06] Deductions are worked out per pay period, not as one annual effective rate.** From
+the human comparing a real payslip against the app. The app applied a single effective rate to
+every hour, derived by annualising declared typical hours. That is exact only in a week of exactly
+those hours and drifts both ways as the week varies, which is every week for a shift worker. At
+14.25 an hour on a 30 hour basis it was 17.34 under on a 10 hour week and 45.10 over on a 50 hour
+week. Two causes. UK National Insurance is charged per pay period, not annually: over 242 in a week
+means NI that week whatever the year looks like. And income tax under PAYE is cumulative, not a
+flat percentage. Each job now carries whether it pays weekly or monthly, because the NI threshold
+is 242 a week or 1048 a month and the app cannot pick the right one without being told.
+
+**[2026-09-06] A tax code per job.** Same source. A second job normally sits on a BR code, taxed at
+20 percent with no personal allowance because the allowance is already used against the first job.
+The app pooled both jobs and applied the allowance once across the total, so it overstated take-home
+on the second job by roughly 12 to 22 a week at the human's own rates. Codes are issued per job by
+HMRC, so they are stored per job. Parsed: the numeric prefix as an allowance, L, BR, D0, D1, NT, K
+codes, the S and C prefixes for Scotland and Wales, and the W1, M1 and X emergency markers, which
+mean the period is taxed on its own rather than cumulatively. Scotland has six bands and its own
+thresholds; a code starting S uses them.
+
+**[2026-09-06] A shift shows what it earned; the week shows what it kept.** Consequence of the
+above, and a correction of something that was quietly wrong. Deductions depend on the whole pay
+period, so no honest figure can be attributed to one shift in isolation: the same shift is worth
+different amounts depending on what else you worked that week. Shift rows now show gross for that
+shift. Net appears at week level, where it is a real number.
+
+**[2026-09-06] A banked week is one line, and you say what you actually set aside.** From the human.
+The row states date, hours, earned, how many of your items it reached, and what was left over. It
+opens for the detail, where you tick which goals you genuinely moved money to. Goal progress counts
+only what is ticked. The app previously inferred it from arithmetic and recorded the inference as
+fact, so progress drifted from what was really in the account. Ticking is a record of what the user
+did. The app still does not decide, suggest or order anything: the ticks are the user's account of
+their own week.
+
+**[2026-09-06] The other eight countries are labelled simplified.** The per-period and tax-code work
+is UK only this round. Every other country keeps the annual effective-rate estimate and says so
+where the figure appears, rather than implying a precision it does not have. Nine payroll systems
+verified to the standard where being wrong is worse than being absent is several sessions of work,
+and the UK is the user base.
+
+FROZEN: 2026-09-06

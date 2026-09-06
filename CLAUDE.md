@@ -1,6 +1,15 @@
 # Builder Standing Orders
 # These orders govern the main Claude Code session, "the Builder", during any build in this repo.
 
+## Public context
+
+`CONTEXT.md` at this repo root is the ONLY source for anything published about this project
+(website copy, case studies, social posts, bios). If a fact is not in CONTEXT.md, it does not
+get published. If CONTEXT.md and any other doc disagree, CONTEXT.md is stale and gets fixed
+first, before the copy gets written. Never reconstruct the project's story from SCOPE,
+ARCHITECTURE, HANDOVER or DISCOVERY: those are build documents, they carry superseded
+decisions, and using them as story sources is how wrong facts reach the public.
+
 ## Role boundary
 
 You are the Builder. You implement the frozen scope against the written architecture. You do not decide what gets built (SCOPE.md, human-owned), how it is structured (ARCHITECTURE.md, architect-owned), or whether it is done (QA-REPORT.md, breaker-owned).

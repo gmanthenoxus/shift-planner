@@ -280,7 +280,10 @@ console.log("\nS. Shift logging");
     d.getElementById("weekTotal").textContent);
  ok("overnight 18:00 to 02:00 is 8 hours",/8\.00 hrs/.test(d.getElementById("shiftList").textContent),
     d.getElementById("shiftList").textContent.match(/[\d.]+ hrs/));
- ok("earned is below gross 8 x 14.25",parseFloat(d.getElementById("weekTotal").textContent.replace(/^[^0-9]*[\d.]+ of [\d.]+ hrs\D*/,"").replace(/[^0-9.]/g,""))<114,
+ ok("the shift row shows gross, 8 x 14.25 = 114.00",/114\.00/.test(d.getElementById("shiftList").textContent),
+    d.getElementById("shiftList").textContent.slice(0,80));
+ ok("the week total states which figure is after deductions",
+    /before deductions/.test(d.getElementById("weekTotal").textContent),
     d.getElementById("weekTotal").textContent);
  // break, applied through the sheet
  editRow(d,"shiftList",0); sSet(d,"brk","30"); sSave(d);
@@ -351,7 +354,14 @@ console.log("\nV. Coverage never ranks");
  const txt=d.getElementById("weekList").textContent;
  ok("no steering language anywhere",
     !/prioritise|consider|you should|pay this first|instead of|we recommend/i.test(txt));
- ok("states reached or not, nothing more",/Covered|short|Not reached/.test(txt),txt.slice(0,120));}
+ ok("the row is a one line summary with a count",/[0-9]+ of [0-9]+ reached/.test(txt),txt.slice(0,120));
+ ok("and states what was left over",/left over/.test(txt),txt.slice(0,120));
+ // the coverage detail moved into the week sheet
+ d.querySelector("#weekList .item").click();
+ const sheet=d.getElementById("sheetBody").textContent;
+ ok("the detail states reached or not, nothing more",/Covered|short|Not reached/.test(sheet),sheet.slice(0,140));
+ ok("the detail does not steer either",
+    !/prioritise|consider|you should|pay this first|we recommend/i.test(sheet));}
 
 console.log("\nW. Settings and the compliance surface");
 {const {d,st}=onboard();
@@ -366,7 +376,10 @@ console.log("\nW. Settings and the compliance surface");
  ok("not-debt-advice statement present",/not debt advice/i.test(legal));
  ok("points at free regulated advice",/MoneyHelper|Citizens Advice/.test(legal));
  ok("says it will not tell you what to pay",/will not tell you what to pay/i.test(legal));
- ok("version stamp present",/Version 2\.0\.0/.test(legal)&&/tax data/i.test(legal));
+ {const av=(html.match(/APP_VERSION="([^"]+)"/)||[])[1];
+  const tv=(html.match(/TAX_DATA_VERSION="([^"]+)"/)||[])[1];
+  ok("version stamp matches APP_VERSION in the source",!!av&&legal.indexOf(av)>-1,{av,legal:legal.slice(-70)});
+  ok("tax data version is stamped separately",!!tv&&legal.indexOf(tv)>-1,{tv});}
  ok("nothing leaves the browser is stated",/Nothing leaves your browser/i.test(legal));
  // theme
  d.querySelector('[data-theme-set="dark"]').click();

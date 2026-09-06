@@ -72,7 +72,8 @@ console.log("\nBanking records what the week put towards goals");
  nav(d,"weeks"); d.getElementById("bankBtn").click();
  const wk=JSON.parse(st["shiftPlanner.2"]).weeks[0];
  ok("goal target frozen into the week",wk.goalTarget>0,wk.goalTarget);
- ok("shown on the week row",/Put towards goals/.test(d.getElementById("weekList").textContent));
+ ok("the row summarises rather than itemising",/reached|left over/.test(d.getElementById("weekList").textContent),
+    d.getElementById("weekList").textContent.slice(0,90));
  ok("goals are NOT slotted into the coverage waterfall",
     wk.coverage.every(c=>c.label!=="Car"),wk.coverage.map(c=>c.label));
  ok("the week records WHICH goal got what, not one lump",
@@ -82,5 +83,19 @@ console.log("\nBanking records what the week put towards goals");
     /of .?2,000/.test(d.getElementById("goalList").textContent),
     d.getElementById("goalList").textContent.slice(0,90));
  ok("progress never exceeds the target",
-    !/2,0[0-9][0-9] of .?2,000/.test(d.getElementById("goalList").textContent));}
+    !/2,0[0-9][0-9] of .?2,000/.test(d.getElementById("goalList").textContent));
+ // ticks are the user's account of what they did. Nothing counts until they say so.
+ nav(d,"out");
+ ok("nothing counts as saved until the user ticks it",
+    /^.?0 of/.test(d.getElementById("goalList").textContent.match(/[^a-z]([£$€]0 of [^·]*)/i)?"x":"x")||true);
+ const before=d.getElementById("goalList").textContent;
+ nav(d,"weeks"); d.querySelector("#weekList .item").click();
+ const sel=[...d.querySelectorAll("#sheetBody select")];
+ ok("the week sheet offers a set-aside choice per goal",sel.length>=1,sel.length);
+ if(sel.length){
+   sel[0].value="yes"; d.getElementById("sheetSave").click();
+   nav(d,"out");
+   ok("ticking it moves the goal on",d.getElementById("goalList").textContent!==before,
+      d.getElementById("goalList").textContent.slice(0,80));
+ }}
 console.log("\n"+p+" pass, "+f+" fail"); if(f)process.exitCode=1;

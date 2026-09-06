@@ -586,3 +586,53 @@ section 3 is still unruled. 3) SCOPE f3 still lists the removed limit refinement
 Touched: index.html, SCOPE.md, docs/design/COPY-DECK.md, docs/process/v2-tests.js,
 docs/process/cruelty-pass.js, docs/process/goals-tests.js, docs/process/visual-tests.js (new),
 HANDOVER.md
+
+## Session 2026-09-06 (per-period tax, tax codes, banked-week detail)
+Done: Answered the human's first question from the code: shifts were showing NET, using one annual
+effective rate. Both halves of that turned out to be wrong and are now changed.
+Built a UK per-period PAYE and NI engine. Income tax is worked out on each pay period under that
+job's own tax code; NI uses the statutory weekly or monthly thresholds, because NI is charged per
+period by law and annualising it was the main source of the drift the human noticed. Tax code parser
+covers the numeric prefix with L, M, N and T suffixes, BR, D0, D1, NT, K codes, S and C prefixes,
+D2 for Scotland, and the W1, M1 and X markers. Scotland gets its own six-band table.
+Error against a hand-computed payslip at 14.25 an hour went from -17.34 (10 hour week) and +45.08
+(50 hour week) to 0.00 at every hour count tested. The second-job case went from 139.12 to 126.72,
+which is the BR code no longer receiving a personal allowance it is not entitled to.
+Tax code and pay frequency are now fields on each job, shown only under the UK, with the parsed
+meaning echoed on the job row so a wrong code is visible rather than silent.
+Shift rows now show GROSS. Net moved to week level, because deductions depend on the whole pay
+period and no honest net can be attributed to a single shift.
+Banked weeks are one line (date, hours, earned, count reached, left over) opening a detail sheet
+where the user ticks which goals they actually set money aside for. Goal progress counts ticks only.
+Other eight countries keep the annual estimate and the disclaimer now says which model is running,
+generated per country rather than fixed.
+appVersion 2.0.0 to 2.1.0; taxDataVersion 2026.1 to 2026.2.
+Assumed: none.
+Risky:
+- **I wrote the higher-rate band width as 87430. It is 74870.** That would have mis-taxed everyone
+  over 50,270 and no test I had written would have caught it, because I would have written the test
+  from the same wrong number. Caught only by recomputing the widths from published thresholds in a
+  separate step. Every band width in UK26 is now derived in a comment from the published threshold,
+  so the next person can re-derive rather than trust.
+- **A Rule 0 violation of my own, from 2026-08-27, found and removed today.** goalSplitFor subtracted
+  the month's items from the week's net and allocated only the remainder to goals. That is the app
+  deciding your bills come before your goals, which is precisely the ordering Rule 0 forbids, and it
+  shipped past a copy pass because it was arithmetic rather than a string. Replaced by goalSharesAt,
+  which records what each goal asks for and lets the user say what they actually did. Worth noting
+  that a compliance rule about words does not catch a compliance failure expressed in code.
+- **Each period is taxed on its own.** That is exactly right for a W1, M1 or X code and an
+  approximation for everyone else: true cumulative PAYE gives the allowance to date and refunds in
+  a light week. The app stores no year-to-date figure so it cannot do that. The footer now says so
+  in as many words. Parked, with the schema problem written down.
+- Not modelled: student loan plans, benefits in kind, the allowance taper above 100,000, salary
+  sacrifice, and employer NI. The first two will affect real shift workers.
+- Still not measured on a real phone, sixth session. Everything since the last QA report is
+  post-SHIP-READY.
+Open: 1) Breaker must re-verdict; the tax engine especially, since it is the first part of this app
+where being wrong costs the user money rather than clarity. 2) Blended-rate deviation from
+ARCHITECTURE section 3 still unruled, and the new weeklySplit apportions hours across jobs by
+declared typical hours, which is a related assumption the architect should look at. 3) SCOPE f3 still
+lists the removed limit refinement (BUG-2). 4) Moses still needs to delete the superseded
+shift-planner-copywriter skill. 5) DESIGN-TOKENS.md still contradicts itself on --c-tax.
+Touched: index.html, SCOPE.md, PARKING.md, docs/process/tax-tests.js (new), docs/process/v2-tests.js,
+docs/process/goals-tests.js, HANDOVER.md

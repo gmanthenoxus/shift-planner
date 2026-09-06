@@ -375,8 +375,7 @@
   </nav>
 
   <div class="foot">
-    These are simplified effective-rate estimates, not real tax law. Planning guidance, not a
-    payslip. Nothing leaves your browser, ever.
+    <span id="taxNote"></span> Planning guidance, not a payslip. Nothing leaves your browser, ever.
   </div>
 </div>
 
@@ -426,7 +425,7 @@ const COUNTRIES={
 // ARCHITECTURE.md section 2. Those keys are left exactly where they are; the archived v11 build
 // at docs/archive/v11/index.html still opens and still exports them.
 var KEY="shiftPlanner.2", SCHEMA=1;
-var APP_VERSION="2.0.0", TAX_DATA_VERSION="2026.1";
+var APP_VERSION="2.1.0", TAX_DATA_VERSION="2026.2";
 
 function uid(){return Math.random().toString(36).slice(2,9);}
 
@@ -505,6 +504,116 @@ function money2(n){return sym()+(Math.round(n*100)/100).toFixed(2);}
 
 // Blended rate: the mean of a job's rates when nothing is logged yet, NOT the first rate.
 // v11 took the first and silently ignored the rest, which was visibly wrong on a real screen.
+
+// ---- UK per-period PAYE and NI ---------------------------------------------------------------
+// Verified against gov.uk / gov.scot 2026-27 figures on 2026-09-06. Bump taxDataVersion when any
+// number here changes, NOT appVersion: a support conversation needs to know which figures someone
+// is looking at, and a tax correction must be legible as one.
+//
+// WHY per period rather than one annual effective rate: NI is charged on each pay period on its
+// own, so 242 in a week attracts NI that week whatever the year totals. Applying an annualised
+// average was exact only in a week of exactly the declared hours and drifted both ways otherwise,
+// which is every week for someone on variable shifts.
+var UK26={
+  PA:12570, BASIC:50270, ADDL:125140,
+  bandsUK:[[37700,.20],[74870,.40],[Infinity,.45]],       // widths above the allowance
+  bandsS:[[3967,.19],[12989,.20],[14136,.21],[31338,.42],[50140,.45],[Infinity,.48]],
+  NI_PT_W:242, NI_UEL_W:967, NI_MAIN:.08, NI_UPPER:.02
+};
+var PERIODS={week:52,month:12};
+
+// A tax code is HMRC's instruction to a payroll about ONE job. Parsed rather than free-typed into
+// the maths so a typo becomes visible instead of silently changing someone's money.
+function parseTaxCode(raw){
+  var c=String(raw==null?"":raw).toUpperCase().replace(/[^0-9A-Z]/g,"");
+  var out={ok:false,region:"UK",kind:"allowance",allowance:UK26.PA,cumulative:true,text:"",raw:c};
+  if(!c){ out.ok=true; out.text="Standard allowance"; return out; }
+  if(c.charAt(0)==="S"){ out.region="S"; c=c.slice(1); }
+  else if(c.charAt(0)==="C"){ out.region="C"; c=c.slice(1); }   // Wales: same rates as rUK for now
+  // W1, M1 and X mean the period is taxed on its own, ignoring the year to date
+  var m=c.match(/(W1|M1|X)$/);
+  if(m){ out.cumulative=false; c=c.slice(0,c.length-m[1].length); }
+  if(c==="NT"){ out.ok=true; out.kind="none"; out.allowance=0; out.text="No tax"; return finishCode(out); }
+  if(c==="BR"){ out.ok=true; out.kind="flat"; out.flat=.20; out.allowance=0; out.text="All at basic rate"; return finishCode(out); }
+  if(c==="D0"){ out.ok=true; out.kind="flat"; out.flat=out.region==="S"?.42:.40; out.allowance=0; out.text="All at higher rate"; return finishCode(out); }
+  if(c==="D1"){ out.ok=true; out.kind="flat"; out.flat=out.region==="S"?.45:.45; out.allowance=0; out.text="All at additional rate"; return finishCode(out); }
+  if(c==="D2"&&out.region==="S"){ out.ok=true; out.kind="flat"; out.flat=.48; out.allowance=0; out.text="All at top rate"; return finishCode(out); }
+  var k=c.match(/^K(\d+)$/);
+  if(k){
+    // A K code means untaxed income exceeds the allowance, so the excess is ADDED to taxable pay.
+    out.ok=true; out.kind="k"; out.allowance=-(parseInt(k[1],10)*10);
+    out.text="Adds "+money(-out.allowance)+" to taxable pay"; return finishCode(out);
+  }
+  var n=c.match(/^(\d+)([LMNT])$/);
+  if(n){
+    out.ok=true; out.kind="allowance"; out.allowance=parseInt(n[1],10)*10;
+    out.text=money(out.allowance)+" tax free"; return finishCode(out);
+  }
+  out.ok=false; out.text="Not a code this app recognises";
+  return out;
+}
+function finishCode(o){
+  if(o.region==="S")o.text+=", Scottish rates";
+  if(!o.cumulative)o.text+=", this period only";
+  return o;
+}
+
+// Income tax on ONE pay period's gross, for one job, under one code.
+function ukTaxPeriod(gross,code,per){
+  var n=PERIODS[per]||52;
+  gross=(isFinite(gross)&&gross>0)?gross:0;
+  if(code.kind==="none")return 0;
+  if(code.kind==="flat")return Math.max(0,gross)*code.flat;
+  var free=code.allowance/n;                    // negative for a K code, which raises taxable pay
+  var taxable=Math.max(0,gross-free);
+  var bands=code.region==="S"?UK26.bandsS:UK26.bandsUK;
+  var t=0,left=taxable;
+  for(var i=0;i<bands.length&&left>0;i++){
+    var w=bands[i][0]===Infinity?Infinity:bands[i][0]/n;
+    var take=Math.min(left,w);
+    t+=take*bands[i][1]; left-=take;
+  }
+  return t;
+}
+// NI is per period by law and is NOT affected by the tax code.
+function ukNIPeriod(gross,per){
+  var n=PERIODS[per]||52;
+  gross=(isFinite(gross)&&gross>0)?gross:0;
+  var pt=UK26.NI_PT_W*52/n, uel=UK26.NI_UEL_W*52/n;
+  var ni=Math.max(0,Math.min(gross,uel)-pt)*UK26.NI_MAIN;
+  if(gross>uel)ni+=(gross-uel)*UK26.NI_UPPER;
+  return ni;
+}
+function isUK(){ return S.settings.country==="UK"; }
+
+// The disclaimer has to describe the model actually in use, and there are now two of them. Saying
+// "simplified" of both would understate the UK; saying "per period" of all nine would claim a
+// precision eight of them do not have. SCOPE f6 requires the disclaimer be accurate to what is
+// ACTUALLY simplified, so it is generated rather than fixed.
+function taxNoteText(){
+  return isUK()
+    ? "UK income tax and National Insurance are worked out on each pay period using your tax code. "+
+      "Each period is treated on its own, like a W1 or M1 code, so it does not carry the year to date. "+
+      "It ignores student loans, benefits in kind and the allowance taper above 100,000."
+    : "These are simplified effective-rate estimates, not real tax law. They apply one average rate "+
+      "across the year and ignore how your pay is split between periods.";
+}
+function renderTaxNote(){ var n=el("taxNote"); if(n)n.textContent=taxNoteText(); }
+
+
+// Deductions on one job's gross for one pay period. Returns named components so the bar and the
+// rows stay in step with whatever the model actually did.
+function periodDeductions(gross,job){
+  gross=(isFinite(gross)&&gross>0)?gross:0;
+  var code=parseTaxCode(job&&job.taxCode);
+  var per=(job&&job.payEvery==="month")?"month":"week";
+  var it=ukTaxPeriod(gross,code,per);
+  var ni=ukNIPeriod(gross,per);
+  var pen=Math.max(0,gross*clamp(job&&job.pension,0,100)/100);
+  return {comps:[["Income tax",it],["National Insurance",ni],["Pension",pen]],
+          total:it+ni+pen, code:code, per:per};
+}
+
 function blendedRate(){
   var totH=0,totPay=0;
   S.jobs.forEach(function(j){
@@ -586,34 +695,98 @@ function goalWeekly(g){
 }
 function goalsWeekly(){ return S.goals.reduce(function(s2,g){return s2+goalWeekly(g);},0); }
 
+// Weekly net across all jobs at a given weekly hour count, deducting PER JOB under that job's own
+// tax code and pay frequency. This is the whole point of the 2026-09-06 change: two jobs are two
+// payrolls, and a second job on BR gets no personal allowance.
+// Hours are apportioned across jobs by their declared typical hours, or all to the first job if
+// none are declared, because the app cannot invent a split it was never told.
+function weeklySplit(hoursTotal){
+  var out=[], decl=S.jobs.map(function(j){return clamp(j.typicalHours,0,168);});
+  var sum=decl.reduce(function(a,b){return a+b;},0);
+  S.jobs.forEach(function(j,i){
+    var share = sum>0 ? decl[i]/sum : (i===0?1:0);
+    out.push({job:j,hours:hoursTotal*share,rate:jobRate(j)});
+  });
+  return out;
+}
+function jobRate(j){
+  var rs=(j.rates||[]).filter(function(r){return clamp(r.value,0,10000)>0;});
+  if(!rs.length)return 0;
+  var t=0; rs.forEach(function(r){t+=clamp(r.value,0,10000);});
+  return t/rs.length;
+}
+// Gross and net for one week of a given total hours. UK uses the per-period engine; every other
+// country keeps the annual effective-rate estimate it had, which is why it is labelled simplified.
+function weekNet(hoursTotal){
+  var g=0,n=0,comps={};
+  if(isUK()){
+    weeklySplit(hoursTotal).forEach(function(p){
+      var per=(p.job.payEvery==="month")?"month":"week";
+      // convert this week's earnings to the job's pay period before applying period thresholds
+      var mult=(per==="month")?(52/12):1;
+      var gp=p.hours*p.rate*mult;
+      var d=periodDeductions(gp,p.job);
+      g+=p.hours*p.rate;
+      n+=(gp-d.total)/mult;
+      d.comps.forEach(function(c){ comps[c[0]]=(comps[c[0]]||0)+c[1]/mult; });
+    });
+  }else{
+    var rate=blendedRate(), pr=pensionRate();
+    g=hoursTotal*rate;
+    var annual=g*52, d=deduct(annual);
+    var eff=Math.min(.98,(annual>0?d.total/annual:0)+pr);
+    n=g*(1-eff);
+    d.comps.forEach(function(c){ comps[c[0]]=(comps[c[0]]||0)+c[1]/52; });
+    if(pr>0)comps["Pension"]=g*pr;
+  }
+  var list=[]; for(var k in comps) if(comps.hasOwnProperty(k)&&comps[k]>0.0000001) list.push([k,comps[k]]);
+  return {gross:g,net:n,comps:list};
+}
+// Hours needed is a fixed point: the tax you pay depends on the hours, and the hours you need
+// depend on the tax. Solved by iteration rather than assumed, as it has been since 2026-08-19.
+function solveHours(needWeekly){
+  if(!(needWeekly>0))return 0;
+  var h=needWeekly/Math.max(0.01,blendedRate()), i;
+  for(i=0;i<40;i++){
+    var w=weekNet(h);
+    if(!(w.net>0))return h;
+    var next=needWeekly/(w.net/h);
+    if(!isFinite(next)||next<=0)return h;
+    next=Math.min(168,next);
+    if(Math.abs(next-h)<0.001)return next;
+    h=next;
+  }
+  return h;
+}
 function model(){
   var gross=blendedRate(), pr=pensionRate();
   var declaredH=S.jobs.reduce(function(s,j){return s+clamp(j.typicalHours,0,168);},0);
   var monthlyOut=S.outgoings.reduce(function(s,b){return s+monthly(b);},0);
   var need=Math.max(0,monthlyOut-clamp(S.settings.otherIncome,0,1e7));
+  var gw=goalsWeekly();
+  var needWeekly=need/WPM+gw;
 
-  // Declared hours win: the user knows their own week better than any solver.
-  var basisH = declaredH>0 ? declaredH
-             : (gross>0&&(need>0||goalsWeekly()>0) ? solveBasis(gross,need+goalsWeekly()*WPM,pr) : 0);
+  var hours = gross>0 ? solveHours(needWeekly) : null;
+  // The basis for "what you keep an hour" is your declared week if you gave one, otherwise the
+  // week the app just solved for. Stating which is load-bearing: the figure changes with it.
+  var basisH = declaredH>0 ? declaredH : (hours||0);
   var basisFrom = declaredH>0 ? "declared" : (basisH>0 ? "solved" : "none");
 
-  var annual=gross*basisH*52;
-  var d=deduct(annual);
-  var taxRate=annual>0?d.total/annual:0;
-  var eff=Math.min(.98,taxRate+pr);
-  var net=gross*(1-eff);
-  var annualHours=basisH*52;
-  var perHour=d.comps.map(function(x){return [x[0], annualHours>0?x[1]/annualHours:0];});
-  if(pr>0)perHour.push(["Pension",gross*pr]);
-  // Goals are already WEEKLY amounts, so they divide by net directly. Outgoings are monthly and
-  // go through WPM first. Mixing those two up silently multiplies a goal by 4.345.
-  var gw=goalsWeekly();
-  var baseHours = net>0 ? need/net/WPM : null;
-  var goalHours = net>0 ? gw/net : null;
-  var hours = net>0 ? baseHours+goalHours : null;
-  return {gross:gross,net:net,eff:eff,comps:d.comps,perHour:perHour,
+  var w = basisH>0 ? weekNet(basisH) : {gross:0,net:0,comps:[]};
+  var net = basisH>0 && w.gross>0 ? w.net/basisH : 0;      // net per hour at that basis
+  var eff = w.gross>0 ? 1-(w.net/w.gross) : 0;
+  var perHour = w.comps.map(function(c){ return [c[0], basisH>0?c[1]/basisH:0]; });
+
+  // A real zero and a not-set-up zero are different answers and SCOPE f2 requires the app to tell
+  // them apart. Nothing left to cover, with a rate entered, is 0 hours: a fact, not a missing input.
+  var baseHours, goalHours;
+  if(needWeekly<=0&&gross>0){ hours=0; baseHours=0; goalHours=0; }
+  else if(!(net>0)){ hours=null; baseHours=null; goalHours=null; }
+  else { baseHours=(need/WPM)/net; goalHours=gw/net; }
+  return {gross:gross,net:net,eff:eff,comps:w.comps,perHour:perHour,
           basisH:basisH,basisFrom:basisFrom,monthlyOut:monthlyOut,need:need,
-          goalWeekly:gw,baseHours:baseHours,goalHours:goalHours,hours:hours};
+          goalWeekly:gw,needWeekly:needWeekly,baseHours:baseHours,goalHours:goalHours,hours:hours,
+          simplified:!isUK()};
 }
 
 // ---- what is missing. A zero that means "not set up" and a zero that means "nothing to cover"
@@ -624,7 +797,7 @@ function missing(){
   if(!anyRate) return "Add what you earn an hour.";
   if(!S.outgoings.length&&!S.goals.length) return "Add what your month costs.";
   var m=model();
-  if(!(m.net>0)) return "Your rate after tax comes to nothing. Check what you earn an hour.";
+  if(m.needWeekly>0&&!(m.net>0)) return "Your rate after tax comes to nothing. Check what you earn an hour.";
   return null;
 }
 
@@ -817,7 +990,13 @@ function renderEarn(){
     top.appendChild(nm); top.appendChild(ed); head.appendChild(top);
     var meta=document.createElement("div"); meta.className="isub";
     var hrs=clamp(j.typicalHours,0,168), pen=clamp(j.pension,0,100);
-    meta.textContent=(hrs>0?hrs+" hrs a week":"hours not set")+" · "+(pen>0?pen+"% pension":"no pension");
+    var bits=[hrs>0?hrs+" hrs a week":"hours not set", pen>0?pen+"% pension":"no pension"];
+    if(isUK()){
+      var pc=parseTaxCode(j.taxCode);
+      bits.push((j.taxCode||"1257L")+", "+(pc.ok?pc.text.toLowerCase():"not recognised"));
+      bits.push(j.payEvery==="week"?"paid weekly":"paid monthly");
+    }
+    meta.textContent=bits.join(" · ");
     head.appendChild(meta); wrap.appendChild(head);
     // Each rate is its own row. A job sheet that edited only the first rate would quietly remove
     // multi-rate support, which is one of the things this app exists to handle.
@@ -850,12 +1029,34 @@ function renderEarn(){
 function findJob(id){var j=null;S.jobs.forEach(function(x){if(x.id===id)j=x;});return j;}
 
 function jobFields(j){
-  return [
+  var f=[
     {k:"name",label:"Job name",value:j.name||"",placeholder:"Door supervision"},
-    {k:"hrs",label:"Usual hours a week",type:"number",value:j.typicalHours||"",half:true,
-      hint:"Used to work out which tax band you are in."},
+    {k:"hrs",label:"Usual hours a week",type:"number",value:j.typicalHours||"",half:true},
     {k:"pension",label:"Pension %",type:"number",value:j.pension||"",half:true}
   ];
+  // Tax code and pay frequency are UK payroll concepts. Showing them under a country that does not
+  // use them would be inventing a field the user cannot answer.
+  if(isUK())f.push(
+    {k:"taxCode",label:"Tax code",value:j.taxCode||"",placeholder:"1257L",half:true,
+      hint:"On your payslip. A second job is often BR."},
+    {k:"payEvery",label:"Paid",type:"select",value:j.payEvery||"month",half:true,
+      options:[["month","Monthly"],["week","Weekly"]]});
+  return f;
+}
+function jobValidateBase(v){
+  if(!String(v.name).trim())return "Give the job a name.";
+  if(isUK()&&String(v.taxCode).trim()&&!parseTaxCode(v.taxCode).ok)
+    return "That tax code is not one this app knows. Check your payslip.";
+  return null;
+}
+function applyJob(j,v){
+  j.name=String(v.name).slice(0,60);
+  j.typicalHours=clamp(v.hrs,0,168);
+  j.pension=clamp(v.pension,0,100);
+  if(isUK()){
+    j.taxCode=String(v.taxCode||"").toUpperCase().replace(/[^0-9A-Z]/g,"").slice(0,10);
+    j.payEvery=v.payEvery==="week"?"week":"month";
+  }
 }
 function newJob(){
   openSheet({title:"Add job",saveLabel:"Save job",
@@ -863,28 +1064,22 @@ function newJob(){
       {k:"rname",label:"Rate name",value:"Standard",half:true},
       {k:"rval",label:"Pays an hour",type:"money",value:"",half:true}]),
     validate:function(v){
-      if(!String(v.name).trim())return "Give the job a name.";
+      var bad=jobValidateBase(v); if(bad)return bad;
       if(String(v.rval).trim()===""||!(+v.rval>0))return "Enter what this job pays an hour.";
       return null;
     },
     onSave:function(v){
-      S.jobs.push({id:uid(),name:String(v.name).slice(0,60),
-        typicalHours:clamp(v.hrs,0,168),pension:clamp(v.pension,0,100),
-        rates:[{id:uid(),name:String(v.rname).slice(0,40)||"Standard",value:clamp(v.rval,0,10000)}]});
-      renderEarn();
+      var j={id:uid(),rates:[{id:uid(),name:String(v.rname).slice(0,40)||"Standard",
+        value:clamp(v.rval,0,10000)}]};
+      applyJob(j,v); S.jobs.push(j); renderEarn();
     }});
 }
 function editJob(id){
   var j=findJob(id); if(!j)return;
   openSheet({title:"Edit job",fields:jobFields(j),saveLabel:"Save job",
     deleteLabel:"Remove this job and its rates",
-    validate:function(v){ return String(v.name).trim()?null:"Give the job a name."; },
-    onSave:function(v){
-      j.name=String(v.name).slice(0,60);
-      j.typicalHours=clamp(v.hrs,0,168);
-      j.pension=clamp(v.pension,0,100);
-      renderEarn();
-    },
+    validate:jobValidateBase,
+    onSave:function(v){ applyJob(j,v); renderEarn(); },
     onDelete:function(){
       S.jobs=S.jobs.filter(function(x){return x.id!==id;}); renderEarn();
     }});
@@ -1159,7 +1354,7 @@ el("outList").addEventListener("click",function(e){
 function goalSaved(g){
   var t=0;
   S.weeks.forEach(function(w){
-    if(!w.goalSplit)return;
+    if(!w.goalSplit||!w.setAside||!w.setAside[g.id])return;
     var v=w.goalSplit[g.id];
     if(typeof v==="number"&&isFinite(v)&&v>0)t+=v;
   });
@@ -1299,7 +1494,7 @@ el("next").addEventListener("click",function(){
 el("qInput").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();el("next").click();}});
 
 function renderAnswer(){
-  renderRefine(); renderShifts();
+  renderRefine(); renderShifts(); renderTaxNote();
   var miss=missing();
   el("countryLine").textContent=(COUNTRIES[S.settings.country]||COUNTRIES.UK).name+", change this in settings.";
   if(miss){
@@ -1310,7 +1505,9 @@ function renderAnswer(){
   var m=model();
   el("ansGood").hidden=false; el("ansMissing").hidden=true;
   el("hours").textContent=(Math.round(m.hours*10)/10).toFixed(1);
-  var line=money(m.need)+" a month, at "+money2(m.net)+" an hour after tax.";
+  var line = m.needWeekly<=0
+    ? "Your other income covers everything you listed. These shifts do not have to."
+    : money(m.need)+" a month, at "+money2(m.net)+" an hour after tax.";
   if(m.goalWeekly>0){
     line+=" That includes "+(Math.round(m.goalHours*10)/10).toFixed(1)+" hours a week for your goals.";
   }
@@ -1364,12 +1561,21 @@ function weekShifts(){ var wk=mondayISO(new Date());
   return S.shifts.filter(function(x){return mondayISO(new Date(x.date+"T12:00:00"))===wk;}); }
 // Pay uses the rate SNAPSHOTTED on the shift, never a lookup into the job. Editing or deleting a
 // rate can then never rewrite what you were already paid.
-function shiftPay(sh){ var m=model(); return shiftHours(sh)*clamp(sh.rateValue,0,10000)*(1-m.eff); }
+function shiftGross(sh){ return shiftHours(sh)*clamp(sh.rateValue,0,10000); }
+// Kept as the WEEK's net, worked out on the week's total hours rather than shift by shift.
+function weekNetOf(shifts){
+  var h=0,g=0;
+  shifts.forEach(function(x){ h+=shiftHours(x); g+=shiftGross(x); });
+  if(!(h>0))return {hours:0,gross:0,net:0};
+  var w=weekNet(h);
+  // scale by the actual gross earned, since logged rates can differ from the modelled blend
+  var net = w.gross>0 ? g*(w.net/w.gross) : 0;
+  return {hours:h,gross:g,net:net};
+}
 
 function renderShifts(){
   var c=el("shiftList"); c.innerHTML="";
-  var ws=weekShifts(), hrs=0, net=0;
-  ws.forEach(function(x){hrs+=shiftHours(x);net+=shiftPay(x);});
+  var ws=weekShifts(), wk=weekNetOf(ws), hrs=wk.hours, net=wk.net;
   if(!ws.length){
     c.innerHTML='<p class="sec">No shifts logged this week.</p>';
   }
@@ -1378,7 +1584,7 @@ function renderShifts(){
     btn.className="item"; btn.type="button"; btn.setAttribute("data-editshift",sh.id);
     var top=document.createElement("div"); top.className="itop";
     var d=document.createElement("span"); d.className="iname"; d.textContent=weekLabel(sh.date);
-    var v=document.createElement("span"); v.className="ival"; v.textContent=money2(shiftPay(sh));
+    var v=document.createElement("span"); v.className="ival"; v.textContent=money2(shiftGross(sh));
     top.appendChild(d); top.appendChild(v); btn.appendChild(top);
     var sub=document.createElement("div"); sub.className="isub";
     var brk=clamp(sh.brk,0,1440);
@@ -1400,6 +1606,9 @@ function renderShifts(){
       : (Math.round(hrs*10)/10).toFixed(1)+" hrs";
     var val=document.createElement("b"); val.style.fontWeight="500"; val.textContent=money2(net);
     row.appendChild(lab); row.appendChild(val); tot.appendChild(row);
+    var note=document.createElement("div"); note.className="isub";
+    note.textContent="Shifts show pay before deductions. "+money2(net)+" is what is left after them.";
+    tot.appendChild(note);
     if(m.hours!=null&&m.hours>0){
       var bar=document.createElement("div"); bar.className="prog";
       var f=document.createElement("i");
@@ -1474,23 +1683,18 @@ el("shiftList").addEventListener("click",function(e){
 });
 el("addShift").addEventListener("click",newShift);
 
-// What a banked week actually put toward each goal. The month's items come out first because the
-// coverage waterfall already spends them; what is left, up to the goals' combined weekly share, is
-// split BETWEEN goals in proportion to each one's weekly share. Proportional, never sequential:
-// paying goal A before goal B would be the app choosing an order between two things the user
-// wants, which is exactly the ranking Rule 0 forbids.
-function goalSplitFor(net){
+// Each active goal's weekly share at the moment the week was banked. Deliberately NOT "what was
+// left after the month's items": that version subtracted outgoings first and only then allocated to
+// goals, which is the app deciding your bills come before your goals. That is an ordering, and
+// Rule 0 forbids the app from ordering your obligations. It also did not match life, where people
+// put money aside in a week that did not cover everything.
+// The amounts here are what each goal ASKS for in a week. Whether any of it was actually set aside
+// is the user's to say, recorded in setAside by ticking. The app never infers it.
+function goalSharesAt(){
   var out={};
-  var want=goalsWeekly();
-  if(!(want>0)||!(net>0))return out;
-  var monthlyNeed=0;
-  S.outgoings.forEach(function(b){ monthlyNeed+=monthly(b)/WPM; });
-  var spare=Math.max(0,net-monthlyNeed);
-  var pot=Math.min(spare,want);
-  if(!(pot>0))return out;
   S.goals.forEach(function(g){
     var w=goalWeekly(g);
-    if(w>0)out[g.id]=pot*(w/want);
+    if(w>0)out[g.id]=w;
   });
   return out;
 }
@@ -1517,33 +1721,104 @@ function weekLabel(iso){
   var d=new Date(iso+"T12:00:00");
   return d.toLocaleDateString(undefined,{day:"numeric",month:"short"});
 }
+function weekReached(w){
+  var cov=w.coverage||[];
+  var hit=cov.filter(function(c){return c.state==="covered";}).length;
+  return {hit:hit,of:cov.length};
+}
+// What the week had left after the month's items. Stated as a fact about arithmetic, not as an
+// opinion about what to do with it.
+function weekLeftover(w){
+  var spent=0;
+  (w.coverage||[]).forEach(function(c){ /* coverage rows carry only shortfalls, so recompute */ });
+  var need=0;
+  (w.items||[]).forEach(function(i){ need+=i.weekly; });
+  if(!(w.items&&w.items.length)){
+    // older rows predate stored item amounts; fall back to the coverage shape
+    var short=0, all=(w.coverage||[]);
+    all.forEach(function(c){ short+=(c.short||0); });
+    return Math.max(0,(w.net||0)-((w.needWeekly||0)-short));
+  }
+  return Math.max(0,(w.net||0)-need);
+}
 function renderWeeks(){
   var c=el("weekList"); c.innerHTML="";
-  var ws=weekShifts(), hrs=0, net=0;
-  ws.forEach(function(x){hrs+=shiftHours(x);net+=shiftPay(x);});
+  var ws=weekShifts();
   el("bankBtn").textContent = ws.length ? "Bank this week" : "Nothing to bank";
   if(!S.weeks.length){
     c.innerHTML='<p class="sec">Nothing here yet. Log your shifts, then bank the week to keep a record of what it reached.</p>';
   }
   S.weeks.slice().reverse().forEach(function(w){
-    var d=document.createElement("div"); d.className="blk";
-    d.innerHTML='<div class="line"><b class="grow">Week of '+esc(weekLabel(w.weekStart))+'</b>'+
-      '<span class="mini">'+(Math.round(w.hours*10)/10).toFixed(1)+' hrs</span>'+
-      '<b style="color:var(--accent);font-weight:500">'+money2(w.net)+'</b></div>'+
-      '<div style="margin-top:4px">'+covMarkup(w.coverage)+'</div>'+
-      (w.goalTarget>0
-        ? '<div class="row"><span>Put towards goals</span><b>'+money(w.goalTarget)+' of the week</b></div>'
-        : "");
-    c.appendChild(d);
+    var r=weekReached(w), left=weekLeftover(w);
+    var b=document.createElement("button");
+    b.className="item"; b.type="button"; b.setAttribute("data-week",w.id);
+    var top=document.createElement("div"); top.className="itop";
+    var n=document.createElement("span"); n.className="iname";
+    n.textContent="Week of "+weekLabel(w.weekStart);
+    var v=document.createElement("span"); v.className="ival"; v.textContent=money2(w.net);
+    top.appendChild(n); top.appendChild(v); b.appendChild(top);
+    var sub=document.createElement("div"); sub.className="isub";
+    var bits=[(Math.round(w.hours*10)/10).toFixed(1)+" hrs"];
+    if(r.of>0)bits.push(r.hit+" of "+r.of+" reached");
+    bits.push(money(left)+" left over");
+    sub.textContent=bits.join(" · ");
+    b.appendChild(sub);
+    c.appendChild(b);
   });
 }
+// The detail sheet. Ticks are the USER's account of what they actually moved money to. The app
+// records it; it does not infer it, suggest it, or order the goals. Goal progress counts ticks
+// only, because the previous version inferred set-aside from arithmetic and recorded the inference
+// as fact, so progress drifted from what was really in the account.
+function openWeek(id){
+  var w=null; S.weeks.forEach(function(x){if(x.id===id)w=x;});
+  if(!w)return;
+  var fields=[];
+  S.goals.forEach(function(g){
+    var amt=(w.goalSplit&&w.goalSplit[g.id])||0;
+    if(!(amt>0))return;
+    fields.push({k:"g_"+g.id,label:g.label+", "+money(amt),type:"select",
+      value:(w.setAside&&w.setAside[g.id])?"yes":"no",
+      options:[["no","Not set aside"],["yes","Set aside"]]});
+  });
+  openSheet({
+    title:"Week of "+weekLabel(w.weekStart),
+    note:"What this week reached. Tick what you actually put aside.",
+    saveLabel:"Save", fields:fields,
+    onSave:function(v){
+      var out={};
+      S.goals.forEach(function(g){ if(v["g_"+g.id]==="yes")out[g.id]=true; });
+      w.setAside=out; renderWeeks(); renderOut();
+    }});
+  // the coverage list is read-only detail, so it is appended under the fields rather than as one
+  var body=el("sheetBody");
+  var head=document.createElement("div"); head.className="fld";
+  var h=document.createElement("div"); h.className="flab"; h.textContent="What it reached";
+  head.appendChild(h);
+  var wrap=document.createElement("div");
+  wrap.innerHTML=covMarkup(w.coverage);
+  head.appendChild(wrap);
+  body.appendChild(head);
+  var sum=document.createElement("div"); sum.className="fld";
+  var s1=document.createElement("div"); s1.className="fhint";
+  s1.textContent=(Math.round(w.hours*10)/10).toFixed(1)+" hrs worked, "+money2(w.net)+
+    " after deductions, "+money(weekLeftover(w))+" left over.";
+  sum.appendChild(s1); body.appendChild(sum);
+}
+el("weekList").addEventListener("click",function(e){
+  var b=e.target.closest?e.target.closest("[data-week]"):null;
+  if(b)openWeek(b.getAttribute("data-week"));
+});
+
 el("bankBtn").addEventListener("click",function(){
   var ws=weekShifts();
   if(!ws.length){ return; }
-  var hrs=0,net=0; ws.forEach(function(x){hrs+=shiftHours(x);net+=shiftPay(x);});
+  var wk=weekNetOf(ws), hrs=wk.hours, net=wk.net;
   // Coverage is FROZEN into the row here. Editing an outgoing next month must not rewrite what a
   // week that has already happened reached.
-  S.weeks.push({goalSplit:goalSplitFor(net),id:uid(),weekStart:mondayISO(new Date()),hours:hrs,net:net,
+  S.weeks.push({goalSplit:goalSharesAt(),setAside:{},
+    needWeekly:S.outgoings.reduce(function(a,b){return a+monthly(b)/WPM;},0),
+    items:S.outgoings.map(function(b){return {label:b.label,weekly:monthly(b)/WPM};}),id:uid(),weekStart:mondayISO(new Date()),hours:hrs,net:net,
     coverage:coverageFor(net),goalTarget:goalsWeekly()});
   S.shifts=S.shifts.filter(function(x){return ws.indexOf(x)===-1;});
   save(); renderWeeks(); renderShifts(); renderAnswer();

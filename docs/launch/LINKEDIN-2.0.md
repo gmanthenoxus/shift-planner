@@ -214,3 +214,33 @@ weekly business update should be measuring.
   tests the other angle on the same audience, and that comparison is worth more than the reach.
 - **That "tell me what broke" produces feedback.** Most people who try it and bounce will say nothing.
   Expect the useful feedback to come from the three or four people you ask directly, not from the post.
+
+---
+
+## 9. Log
+
+**Post 1, anchor. Sent 2026-08-28.** https://lnkd.in/p/enxi9bwS
+Went out under the Evenweek name, after the 26 to 27 Aug branding sweep, so the post name and the
+live page name agree. The link in it points at `https://gmanthenoxus.github.io/shift-planner/`,
+which is still the live URL and still serves Evenweek.
+
+**Consequence: the Pages URL is now load-bearing in public, and P3 is closed by default.**
+GitHub redirects everything on a repository rename **except project site URLs**
+(docs.github.com, "Renaming a repository"). Rename `shift-planner` and
+`gmanthenoxus.github.io/shift-planner/` returns 404, including for anyone who reaches the post
+next month. So:
+
+- Do **not** rename the repository while this post is the front door.
+- If you want `evenweek.app`, add it as a custom domain on the existing repo. That keeps the old
+  github.io path working as a redirect, and it is the only route GitHub itself recommends for
+  surviving a future rename.
+- Ask the scope-clerk to close P3 with this reasoning, so a later session does not reopen it and
+  break the link.
+
+**Next: post 2, Wed 2 Sep.** Angle: nine questions to two, what the rebuild cost. One ask: send it
+to one person who is paid hourly. Before writing it, check whether post 1 produced any comment
+worth quoting, a real reaction beats a planned angle.
+
+**What post 1 actually taught us:** record it here when you know. Reactions, comments, profile
+views, and DMs, plus anything anyone said about the app itself. Numbers here are the only evidence
+the next post gets to build on.

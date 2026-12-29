@@ -97,6 +97,7 @@
   .row span{color:var(--sub)} .row b{font-weight:500;color:var(--ink)}
   .row+.row{border-top:1px solid var(--line)}
   .sub{color:var(--sub);font-size:13px}
+  .maker{display:inline-block;padding:12px 0;color:inherit}
   .refine{display:block;width:100%;text-align:left;background:none;border:0;border-radius:var(--r-control);
     padding:13px 12px;cursor:pointer;font:inherit;color:var(--ink)}
   .refine:hover{background:var(--panel2)}
@@ -425,7 +426,7 @@ const COUNTRIES={
 // ARCHITECTURE.md section 2. Those keys are left exactly where they are; the archived v11 build
 // at docs/archive/v11/index.html still opens and still exports them.
 var KEY="shiftPlanner.2", SCHEMA=1;
-var APP_VERSION="2.1.0", TAX_DATA_VERSION="2026.2";
+var APP_VERSION="2.1.1", TAX_DATA_VERSION="2026.2";
 
 function uid(){return Math.random().toString(36).slice(2,9);}
 
@@ -1854,7 +1855,10 @@ function renderSettings(){
     'numbers you enter, in the order you enter them. It will not tell you what to pay or when. '+
     esc(advice)+'</p>'+
     '<p class="sub" style="margin:0">Nothing leaves your browser, ever. Version '+
-    esc(APP_VERSION)+', tax data '+esc(TAX_DATA_VERSION)+'.</p></div>';
+    esc(APP_VERSION)+', tax data '+esc(TAX_DATA_VERSION)+'.</p>'+
+    // The site lists Evenweek and links here. This is the way back. A plain link: nothing is sent.
+    '<p class="sub" style="margin:0"><a class="maker" href="https://gmanthenoxus.github.io/#/builds/evenweek" '+
+    'target="_blank" rel="noopener">Made by Noxus</a></p></div>';
 }
 el("country").addEventListener("change",function(){
   S.settings.country=el("country").value; save();

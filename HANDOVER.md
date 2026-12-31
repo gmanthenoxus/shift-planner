@@ -636,3 +636,10 @@ lists the removed limit refinement (BUG-2). 4) Moses still needs to delete the s
 shift-planner-copywriter skill. 5) DESIGN-TOKENS.md still contradicts itself on --c-tax.
 Touched: index.html, SCOPE.md, PARKING.md, docs/process/tax-tests.js (new), docs/process/v2-tests.js,
 docs/process/goals-tests.js, HANDOVER.md
+
+## Session 2026-12-29
+Done: Settings, "What this is" now ends with a "Made by Noxus" link to Evenweek's page on the Noxus site. Version 2.1.1.
+Assumed: the link opens in a new tab, so nothing half-typed is lost.
+Risky: nothing leaves the browser until the link is tapped. Tapping it opens another site, which counts visits.
+Open: SCOPE.md does not list this link. Moses asked for links between the site and the apps on 29 Dec, and SCOPE.md is his to edit.
+Touched: index.html, docs/process/v2-tests.js, HANDOVER.md

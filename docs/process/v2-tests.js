@@ -380,6 +380,9 @@ console.log("\nW. Settings and the compliance surface");
   const tv=(html.match(/TAX_DATA_VERSION="([^"]+)"/)||[])[1];
   ok("version stamp matches APP_VERSION in the source",!!av&&legal.indexOf(av)>-1,{av,legal:legal.slice(-70)});
   ok("tax data version is stamped separately",!!tv&&legal.indexOf(tv)>-1,{tv});}
+ {const m=d.querySelector("#legal a.maker");
+  ok("links back to the maker's site, in a new tab",!!m&&m.href==="https://gmanthenoxus.github.io/#/builds/evenweek"
+    &&m.target==="_blank"&&/noopener/.test(m.rel));}
  ok("nothing leaves the browser is stated",/Nothing leaves your browser/i.test(legal));
  // theme
  d.querySelector('[data-theme-set="dark"]').click();
